@@ -31,7 +31,7 @@ MIRROR_URLS=(
 OFFICIAL_MIRROR="https://packages-cf.termux.dev/apt/termux-main"
 TERMUX_MIRROR=""
 TOTAL=7
-SCRIPT_VER="v1.6"
+SCRIPT_VER="v1.7"
 LOG="$HOME/酒馆安装日志.txt"
 
 G='\033[32m'; Y='\033[33m'; R='\033[31m'; C='\033[36m'; P='\033[35m'; B='\033[1m'; N='\033[0m'
@@ -132,11 +132,17 @@ version_line(){
 
 start_st(){
   cd "$ST_DIR" || { echo -e "${R}  找不到酒馆文件夹，可能需要重新安装 (；′⌒\`)${N}"; return; }
-  if curl -s -o /dev/null --max-time 2 "http://127.0.0.1:8000"; then
+  if curl --noproxy '*' -s -o /dev/null --max-time 2 "http://127.0.0.1:8000"; then
     echo -e "${G}  酒馆已经在运行啦，直接帮你打开浏览器～ (｡•ᴗ-)✧${N}"
     echo -e "${C}  （要关掉它的话，切到正在运行酒馆的那个 Termux 窗口按 音量下键 + C）${N}"
     termux-open-url "http://127.0.0.1:8000"
     return
+  fi
+  # 如果端口没响应但后台还残留着旧酒馆进程（比如被系统冻结），自动清掉避免 8000 端口冲突
+  if command -v pgrep >/dev/null 2>&1 && pgrep -f "node.*server\.js" >/dev/null 2>&1; then
+    echo -e "${Y}  检测到后台有卡住的旧酒馆进程，正在自动清理… (・_・;)${N}"
+    pkill -f "node.*server\.js" 2>/dev/null
+    sleep 1
   fi
   termux-wake-lock 2>/dev/null
   echo
@@ -149,14 +155,20 @@ start_st(){
   # 等酒馆真正启动好了再打开浏览器，最多等 3 分钟
   (
     for _ in $(seq 1 180); do
-      if curl -s -o /dev/null --max-time 2 "http://127.0.0.1:8000"; then
+      if curl --noproxy '*' -s -o /dev/null --max-time 2 "http://127.0.0.1:8000"; then
         termux-open-url "http://127.0.0.1:8000"; exit 0
       fi
       sleep 1
     done
   ) &
+  local open_pid=$!
   node server.js
+  local rc=$?
+  kill "$open_pid" 2>/dev/null
   termux-wake-unlock 2>/dev/null
+  if [[ $rc -ne 0 && $rc -ne 130 ]]; then
+    echo -e "${Y}  ⚠ 酒馆异常退出了：如果上面提示 8000 端口被占用，请下拉通知栏点 Termux 的 Exit 彻底重启，或检查是否有其他软件占用了 8000 端口${N}"
+  fi
   echo -e "${C}  酒馆已关闭，下次见～ (ﾉ´▽｀)ﾉ♪${N}"
 }
 
